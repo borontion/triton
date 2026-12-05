@@ -42,8 +42,7 @@ unsigned getNumScratchElemsSwizzledCvt(const LinearLayout &srcLayout,
 
 unsigned getNumScratchElemsSwizzledCvt(RankedTensorType srcTy,
                                        RankedTensorType dstTy,
-                                       int srcNumBanks = 32,
-                                       int dstNumBanks = 32,
+                                       int numBanks = 32,
                                        gpu::LocalMemOpTile srcTile = {},
                                        gpu::LocalMemOpTile dstTile = {});
 

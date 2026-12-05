@@ -62,13 +62,12 @@ unsigned getNumScratchElemsSwizzledCvt(const LinearLayout &srcLayout,
 }
 
 unsigned getNumScratchElemsSwizzledCvt(RankedTensorType srcTy,
-                                       RankedTensorType dstTy, int srcNumBanks,
-                                       int dstNumBanks,
+                                       RankedTensorType dstTy, int numBanks,
                                        gpu::LocalMemOpTile srcTile,
                                        gpu::LocalMemOpTile dstTile) {
   return getNumScratchElemsSwizzledCvt(
       gpu::toLinearLayout(srcTy), gpu::toLinearLayout(dstTy),
-      getBitwidth(srcTy), srcNumBanks, dstNumBanks, srcTile, dstTile);
+      getBitwidth(srcTy), numBanks, numBanks, srcTile, dstTile);
 }
 
 static unsigned getResultBroadcastScratchSize(Value result) {
