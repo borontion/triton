@@ -23,10 +23,12 @@ unsigned getConvertLayoutScratchInBytes(gpu::ConvertLayoutOp op,
   auto bitwidth = getBitwidth(srcTy);
   auto vecBitwidth =
       triton::gpu::getVecBitwidthLdSt(srcLayout, dstLayout, bitwidth);
-  int numBanks = targetInfo.getSharedMemoryBanks(vecBitwidth);
+  int srcNumBanks = targetInfo.getSharedMemoryBanks(vecBitwidth, false);
+  int dstNumBanks = targetInfo.getSharedMemoryBanks(vecBitwidth, true);
   auto [dstTile, srcTile] = targetInfo.getSharedLdStTiles(vecBitwidth);
-  unsigned elems = getNumScratchElemsSwizzledCvt(srcLayout, dstLayout, bitwidth,
-                                                 numBanks, srcTile, dstTile);
+  unsigned elems =
+      getNumScratchElemsSwizzledCvt(srcLayout, dstLayout, bitwidth, srcNumBanks,
+                                    dstNumBanks, srcTile, dstTile);
   return elems * bitwidth / 8;
 }
 
@@ -39,10 +41,11 @@ unsigned AMDAllocationAnalysisScratchSizeFn(Operation *op,
                       const triton::LinearLayout &dst, unsigned bitwidth) {
           auto vecBitwidth =
               triton::gpu::getVecBitwidthLdSt(src, dst, bitwidth);
-          int numBanks = targetInfo.getSharedMemoryBanks(vecBitwidth);
+          int srcNumBanks = targetInfo.getSharedMemoryBanks(vecBitwidth, false);
+          int dstNumBanks = targetInfo.getSharedMemoryBanks(vecBitwidth, true);
           auto [dstTile, srcTile] = targetInfo.getSharedLdStTiles(vecBitwidth);
-          return getNumScratchElemsSwizzledCvt(src, dst, bitwidth, numBanks,
-                                               srcTile, dstTile);
+          return getNumScratchElemsSwizzledCvt(src, dst, bitwidth, srcNumBanks,
+                                               dstNumBanks, srcTile, dstTile);
         };
     if (auto reduceOp = dyn_cast<ReduceOp>(op))
       return ReduceOpHelper(reduceOp).getScratchSizeInBytes(

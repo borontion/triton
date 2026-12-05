@@ -73,7 +73,7 @@ public:
   int getWarpSize() const;
   bool supportsWaveId() const;
   int getSharedMemorySize() const;
-  int getSharedMemoryBanks(int vecBitwidth) const;
+  int getSharedMemoryBanks(int vecBitwidth, bool isLoad) const;
   size_t getSharedMemoryPartitionSize() const;
 
   std::optional<LDSTransLoadParams> queryLDSTransLoadParams(int bitWidth) const;

@@ -124,14 +124,15 @@ int TargetFeatures::getSharedMemorySize() const {
   return info.getMaxAddressableLocalMemorySize().value_or(64 * 1024);
 }
 
-int TargetFeatures::getSharedMemoryBanks(int vecBitwidth) const {
-  int numBanks = info.getLDSBankCount().value_or(32);
-  // On CDNA4, only ds_read_b64 and ds_read_b128 access all 64 banks in one
-  // cycle. Other accesses use half of them: banks i and i + 32 conflict. 64-bit
-  // accesses also get half, because LLVM usually merges ds_read_b64 into
-  // ds_read2_b64, which uses half of the banks.
-  if (getISAFamily() == ISAFamily::CDNA4 && vecBitwidth < 128)
-    return numBanks / 2;
+int TargetFeatures::getSharedMemoryBanks(int vecBitwidth, bool isLoad) const {
+  if (getISAFamily() != ISAFamily::CDNA4)
+    return info.getLDSBankCount().value_or(32);
+  // CDNA4 has 64 banks, but only ds_read_b64 and ds_read_b128 access all of
+  // them in one cycle. The other LDS instructions, including all stores,
+  // access 32: banks i and i + 32 conflict.
+  int numBanks = 32;
+  if (isLoad && (vecBitwidth == 64 || vecBitwidth == 128))
+    numBanks = 64;
   return numBanks;
 }
 

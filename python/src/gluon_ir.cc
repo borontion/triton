@@ -930,7 +930,7 @@ void init_gluon_ir(py::module_ &m) {
              constexpr int maxVecBitwidth = 128;
              auto vecBitwidth =
                  std::clamp(elemsPerVec * bitwidth, 32, maxVecBitwidth);
-             int numBanks = targetInfo.getSharedMemoryBanks(vecBitwidth);
+             int numBanks = targetInfo.getSharedMemoryBanks(vecBitwidth, true);
              auto [dstTile, srcTile] =
                  targetInfo.getSharedLdStTiles(vecBitwidth);
              assert(srcTile.laneAddr.empty() && srcTile.laneMask.empty() &&

@@ -192,10 +192,10 @@ SmallVector<int32_t> intersectionBasis(ArrayRef<int32_t> b1,
   }
 }
 
-SmallVector<int32_t> computeSegment(ArrayRef<int32_t> bankSrc,
-                                    ArrayRef<int32_t> bankDst,
-                                    ArrayRef<int32_t> blockBases, int32_t dim,
-                                    int32_t lenSegment) {
+SmallVector<int32_t>
+computeSegment(ArrayRef<int32_t> bankSrc, ArrayRef<int32_t> bankDst,
+               ArrayRef<int32_t> blockBases, int32_t dim, int32_t lenSegment,
+               std::optional<bool> dstHasMoreBanks = std::nullopt) {
 
   SmallVector<int32_t> srcPhase(bankSrc.begin(), bankSrc.end());
   srcPhase.append(blockBases.begin(), blockBases.end());
@@ -216,6 +216,20 @@ SmallVector<int32_t> computeSegment(ArrayRef<int32_t> bankSrc,
   // A and B are the difference sets
   auto A = intersectionBasis(complement, srcPhase, dim);
   auto B = intersectionBasis(complement, dstPhase, dim);
+  if (dstHasMoreBanks.has_value()) {
+    if (!*dstHasMoreBanks)
+      std::swap(A, B);
+    llvm::sort(A);
+    llvm::sort(B);
+    int32_t numA = A.size(), numB = B.size();
+    int32_t numRest = lenSegment - int32_t(segment.size()) - numA;
+    if (numRest >= 0 && numA + numRest <= numB) {
+      for (auto [a, b] : llvm::zip(A, B))
+        segment.push_back(a ^ b);
+      segment.append(B.begin() + numA, B.begin() + numA + numRest);
+      return segment;
+    }
+  }
   if (A.size() > B.size()) {
     std::swap(A, B);
   }
@@ -237,6 +251,29 @@ SmallVector<int32_t> computeSegment(ArrayRef<int32_t> bankSrc,
   return segment;
 }
 
+int32_t getNumBankBases(int32_t numBanks, int32_t vecBitwidth,
+                        int32_t maxBases) {
+  return std::min<int32_t>(llvm::Log2_32(numBanks * 32 / vecBitwidth),
+                           maxBases);
+}
+
+int bankConflictsTile(ArrayRef<int32_t> tile, const LinearLayout &smem,
+                      int32_t numTailBases) {
+  auto *ctx = smem.getOutDimNames().begin()->getContext();
+  auto smemFlat = smem.flattenOuts();
+  // Look at the intersection between the segment bases and the tile bases
+  // We don't need to intersect with the bases that covert the bank (as in
+  // the first 32 / bitwidth bases) because if we hit any of those broadcasting
+  // will avoid the bank conflict
+  auto bankBases = flatten(smemFlat, StringAttr::get(ctx, "bank"));
+  numTailBases = std::min<int32_t>(numTailBases, bankBases.size());
+  SmallVector<int32_t> segmentBases(bankBases.end() - numTailBases,
+                                    bankBases.end());
+  segmentBases.append(flatten(smemFlat, StringAttr::get(ctx, "segment")));
+  int32_t rank = smem.getTotalOutDimSizeLog2();
+  return (1 << intersectionBasis(segmentBases, tile, rank).size()) - 1;
+}
+
 } // namespace
 
 namespace mlir::triton::gpu {
@@ -244,20 +281,8 @@ namespace mlir::triton::gpu {
 std::pair<int, int> bankConflicts(ArrayRef<int32_t> tileSrc,
                                   ArrayRef<int32_t> tileDst,
                                   const LinearLayout &smem) {
-  auto *ctx = smem.getOutDimNames().begin()->getContext();
-  auto smemFlat = smem.flattenOuts();
-  // Look at the intersection between the segment bases and the tile bases
-  // We don't need to intersect with the bases that covert the bank (as in
-  // the first 32 / bitwidth bases) because if we hit any of those broadcasting
-  // will avoid the bank conflict
-  auto segment = StringAttr::get(ctx, "segment");
-  auto segmentBases = flatten(smemFlat, segment);
-
-  int32_t rank = smem.getTotalOutDimSizeLog2();
-  // compute conflicts
-  int write = 1 << intersectionBasis(segmentBases, tileSrc, rank).size();
-  int read = 1 << intersectionBasis(segmentBases, tileDst, rank).size();
-  return {read - 1, write - 1};
+  return {bankConflictsTile(tileDst, smem, 0),
+          bankConflictsTile(tileSrc, smem, 0)};
 }
 
 SmallVector<int32_t> LocalMemOpTile::getLaneAddr(ArrayRef<int32_t> lane) const {
@@ -307,7 +332,8 @@ SmallVector<int32_t> getLaneTile(const LocalMemOpTile &tile,
 
 std::pair<int, int>
 bankConflictsLdSt(const LinearLayout &src, const LinearLayout &dst,
-                  const LinearLayout &smem, int32_t bitwidth, int32_t numBanks,
+                  const LinearLayout &smem, int32_t bitwidth,
+                  int32_t srcNumBanks, int32_t dstNumBanks,
                   LocalMemOpTile srcTile, LocalMemOpTile dstTile) {
   auto srcFlat = src.flattenOuts();
   auto dstFlat = dst.flattenOuts();
@@ -317,9 +343,20 @@ bankConflictsLdSt(const LinearLayout &src, const LinearLayout &dst,
   auto srcLane = flatten(srcFlat, S("lane"));
   auto dstLane = flatten(dstFlat, S("lane"));
   auto vecSize = smem.getInDimSize(kVec);
-  auto tileSrc = getLaneTile(srcTile, srcLane, vecSize, bitwidth, numBanks);
-  auto tileDst = getLaneTile(dstTile, dstLane, vecSize, bitwidth, numBanks);
-  return bankConflicts(tileSrc, tileDst, smem);
+  auto tileSrc = getLaneTile(srcTile, srcLane, vecSize, bitwidth, srcNumBanks);
+  auto tileDst = getLaneTile(dstTile, dstLane, vecSize, bitwidth, dstNumBanks);
+  int32_t maxBases = 0;
+  for (auto dim : {S("bank"), S("segment"), S("reps")})
+    if (smem.hasInDim(dim))
+      maxBases += smem.getInDimSizeLog2(dim);
+  auto numBankBases = [&](int32_t banks) {
+    return getNumBankBases(banks, vecSize * bitwidth, maxBases);
+  };
+  auto maxBankBases = numBankBases(std::max(srcNumBanks, dstNumBanks));
+  return {bankConflictsTile(tileDst, smem,
+                            maxBankBases - numBankBases(dstNumBanks)),
+          bankConflictsTile(tileSrc, smem,
+                            maxBankBases - numBankBases(srcNumBanks))};
 }
 
 int bankConflictsMemDesc(const LinearLayout &reg, const LinearLayout &smem,
@@ -348,7 +385,7 @@ int bankConflictsMemDesc(const LinearLayout &reg, const LinearLayout &smem,
   };
   auto smemReshaped = smem.reshapeIns(newInDims);
   return bankConflictsLdSt(regNoBroadcast, regNoBroadcast, smemReshaped,
-                           bitwidth, numBanks, laneTile, laneTile)
+                           bitwidth, numBanks, numBanks, laneTile, laneTile)
       .first;
 }
 
@@ -436,7 +473,8 @@ LinearLayout optimalSwizzling(const LinearLayout &src, const LinearLayout &dst,
                               ArrayRef<int32_t> tileDst,
                               ArrayRef<int32_t> blockBases,
                               ArrayRef<std::pair<StringAttr, int32_t>> outDims,
-                              int32_t leaveReps = 0, int32_t numBanks = 32) {
+                              int32_t leaveReps = 0, int32_t srcNumBanks = 32,
+                              int32_t dstNumBanks = 32) {
   // We work on the flattened tensors as the tensor dimensions are not relevant
   assert(src.getNumOutDims() == 1 && dst.getNumOutDims() == 1 &&
          "src and dst must have a single output dimension");
@@ -466,18 +504,22 @@ LinearLayout optimalSwizzling(const LinearLayout &src, const LinearLayout &dst,
   bankDst.append(vbasis.begin(), vbasis.end());
   bankDst.append(tileDst.begin(), tileDst.end());
 
-  // Bits in a bank segment: num banks x 32 bits
-  int32_t bankBits = numBanks * 32;
   // Bases needed to cover a whole bank segment
-  const int32_t lenBbasis = std::min<int32_t>(
-      llvm::Log2_32(bankBits / ((1 << vbasis.size()) * bitwidth)),
-      dim - vbasis.size() - nonZeroBlockBases.size());
+  const int32_t vecBitwidth = (1 << vbasis.size()) * bitwidth;
+  const int32_t maxBases = dim - vbasis.size() - nonZeroBlockBases.size();
+  const int32_t lenBbasis = getNumBankBases(std::min(srcNumBanks, dstNumBanks),
+                                            vecBitwidth, maxBases);
+  const int32_t lenTail = getNumBankBases(std::max(srcNumBanks, dstNumBanks),
+                                          vecBitwidth, maxBases) -
+                          lenBbasis;
   // Bases to cover all the tensor
-  const int32_t lenSbasis =
-      dim - lenBbasis - vbasis.size() - nonZeroBlockBases.size();
+  const int32_t lenSbasis = maxBases - lenBbasis;
 
-  auto sbasis =
-      computeSegment(bankSrc, bankDst, nonZeroBlockBases, dim, lenSbasis);
+  std::optional<bool> dstHasMoreBanks;
+  if (lenTail > 0)
+    dstHasMoreBanks = dstNumBanks > srcNumBanks;
+  auto sbasis = computeSegment(bankSrc, bankDst, nonZeroBlockBases, dim,
+                               lenSbasis, dstHasMoreBanks);
 
   // The bank is the complement of the union of the vector and the start of the
   // segments and the block bases
@@ -489,6 +531,21 @@ LinearLayout optimalSwizzling(const LinearLayout &src, const LinearLayout &dst,
 
   assert(bbasis.size() == lenBbasis + (lenSbasis - sbasis.size()) &&
          "bbasis size mismatch");
+
+  if (lenTail > 0) {
+    SmallVector<int32_t> phase(*dstHasMoreBanks ? bankDst : bankSrc);
+    phase.append(nonZeroBlockBases.begin(), nonZeroBlockBases.end());
+    SmallVector<int32_t> tail;
+    for (int32_t s : sbasis)
+      if (tail.size() < lenTail && !intersectionBasis({s}, phase, dim).empty())
+        tail.push_back(s);
+    for (int32_t s : sbasis)
+      if (tail.size() < lenTail && !llvm::is_contained(tail, s))
+        tail.push_back(s);
+    llvm::erase_if(sbasis,
+                   [&](int32_t s) { return llvm::is_contained(tail, s); });
+    bbasis.append(tail.begin(), tail.end());
+  }
 
   // Build the 1D result layout
   StringAttr vecAttr = StringAttr::get(ctx, "vector");
@@ -609,7 +666,8 @@ int32_t getVecBitwidthLdSt(const LinearLayout &src, const LinearLayout &dst,
 
 LinearLayout optimalSwizzlingLdSt(const LinearLayout &src,
                                   const LinearLayout &dst, int32_t bitwidth,
-                                  int32_t numBanks, LocalMemOpTile srcTile,
+                                  int32_t srcNumBanks, int32_t dstNumBanks,
+                                  LocalMemOpTile srcTile,
                                   LocalMemOpTile dstTile) {
   auto *ctx = src.getInDimNames().begin()->getContext();
   auto kReg = StringAttr::get(ctx, "register");
@@ -626,11 +684,11 @@ LinearLayout optimalSwizzlingLdSt(const LinearLayout &src,
   auto [vbasis, srcFillsBank] = getVecBasisLdSt(srcFlat, dstFlat, bitwidth);
   auto vecSize = 1 << vbasis.size();
   auto log2Vec = llvm::Log2_32(std::max<int32_t>(1, (vecSize * bitwidth) / 32));
-  auto tileSrc = getLaneTile(srcTile, laneSrc, vecSize, bitwidth, numBanks);
-  auto tileDst = getLaneTile(dstTile, laneDst, vecSize, bitwidth, numBanks);
+  auto tileSrc = getLaneTile(srcTile, laneSrc, vecSize, bitwidth, srcNumBanks);
+  auto tileDst = getLaneTile(dstTile, laneDst, vecSize, bitwidth, dstNumBanks);
   auto smem =
       optimalSwizzling(srcFlat, dstFlat, bitwidth, vbasis, tileSrc, tileDst,
-                       blockSrc, src.getOutDims(), 0, numBanks);
+                       blockSrc, src.getOutDims(), 0, srcNumBanks, dstNumBanks);
 
   // We might be able to vectorise a bit more the load or the store
   // This may happen when there is broadcasting
@@ -645,7 +703,16 @@ LinearLayout optimalSwizzlingLdSt(const LinearLayout &src,
     SmallVector<size_t> idxBanksInRegDst;
     auto kBank = StringAttr::get(ctx, "bank");
     const auto &banks = flatten(smemFlat, kBank);
+    auto maxBases = srcFlat.getTotalOutDimSizeLog2() - vbasis.size() -
+                    removeZeros(blockSrc).size();
+    auto numBankBases = [&](int32_t banks) {
+      return getNumBankBases(banks, vecSize * bitwidth, maxBases);
+    };
+    auto numTail = numBankBases(std::max(srcNumBanks, dstNumBanks)) -
+                   numBankBases(std::min(srcNumBanks, dstNumBanks));
     for (auto [i, r] : llvm::enumerate(banks)) {
+      if (i + numTail >= banks.size())
+        break;
       if (llvm::is_contained(regSrc, r)) {
         idxBanksInRegSrc.push_back(i);
       }

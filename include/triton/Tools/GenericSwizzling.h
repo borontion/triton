@@ -50,16 +50,16 @@ int32_t getVecBitwidthLdSt(const LinearLayout &src, const LinearLayout &dst,
 
 LinearLayout optimalSwizzlingLdSt(const LinearLayout &src,
                                   const LinearLayout &dst, int32_t bitwidth,
-                                  int32_t numBanks = 32,
+                                  int32_t srcNumBanks = 32,
+                                  int32_t dstNumBanks = 32,
                                   LocalMemOpTile srcTile = {},
                                   LocalMemOpTile dstTile = {});
 
-std::pair<int, int> bankConflictsLdSt(const LinearLayout &src,
-                                      const LinearLayout &dst,
-                                      const LinearLayout &smem,
-                                      int32_t bitwidth, int32_t numBanks = 32,
-                                      LocalMemOpTile srcTile = {},
-                                      LocalMemOpTile dstTile = {});
+std::pair<int, int>
+bankConflictsLdSt(const LinearLayout &src, const LinearLayout &dst,
+                  const LinearLayout &smem, int32_t bitwidth,
+                  int32_t srcNumBanks = 32, int32_t dstNumBanks = 32,
+                  LocalMemOpTile srcTile = {}, LocalMemOpTile dstTile = {});
 
 llvm::SmallVector<int32_t> getLaneTile(const LocalMemOpTile &tile,
                                        llvm::ArrayRef<int32_t> lane,
