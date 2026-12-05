@@ -37,8 +37,8 @@ public:
     return targetFeatures.getSharedMemorySize();
   }
 
-  int getSharedMemoryBanks() const override {
-    return targetFeatures.getSharedMemoryBanks();
+  int getSharedMemoryBanks(int32_t vecBitwidth) const override {
+    return targetFeatures.getSharedMemoryBanks(vecBitwidth);
   }
 
   size_t getSharedMemoryPartitionSize() const override {
