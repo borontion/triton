@@ -251,16 +251,6 @@ computeSegment(ArrayRef<int32_t> bankSrc, ArrayRef<int32_t> bankDst,
   return segment;
 }
 
-int32_t getTileBanks(const gpu::LocalMemOpTile &tile, int32_t numBanks) {
-  return tile.banksPerPhase ? tile.banksPerPhase : numBanks;
-}
-
-int32_t getNumBankBases(int32_t numBanks, int32_t vecBitwidth,
-                        int32_t maxBases) {
-  return std::min<int32_t>(llvm::Log2_32(numBanks * 32 / vecBitwidth),
-                           maxBases);
-}
-
 int bankConflictsTile(ArrayRef<int32_t> tile, const LinearLayout &smem,
                       int32_t numTailBases) {
   auto *ctx = smem.getOutDimNames().begin()->getContext();
@@ -346,21 +336,22 @@ bankConflictsLdSt(const LinearLayout &src, const LinearLayout &dst,
   auto srcLane = flatten(srcFlat, S("lane"));
   auto dstLane = flatten(dstFlat, S("lane"));
   auto vecSize = smem.getInDimSize(kVec);
-  auto banksSrc = getTileBanks(srcTile, numBanks);
-  auto banksDst = getTileBanks(dstTile, numBanks);
-  auto tileSrc = getLaneTile(srcTile, srcLane, vecSize, bitwidth, banksSrc);
-  auto tileDst = getLaneTile(dstTile, dstLane, vecSize, bitwidth, banksDst);
+  auto srcBanks = srcTile.banksPerPhase ? srcTile.banksPerPhase : numBanks;
+  auto dstBanks = dstTile.banksPerPhase ? dstTile.banksPerPhase : numBanks;
+  auto tileSrc = getLaneTile(srcTile, srcLane, vecSize, bitwidth, srcBanks);
+  auto tileDst = getLaneTile(dstTile, dstLane, vecSize, bitwidth, dstBanks);
   int32_t maxBases = 0;
   for (auto dim : {S("bank"), S("segment"), S("reps")})
     if (smem.hasInDim(dim))
       maxBases += smem.getInDimSizeLog2(dim);
-  auto numBankBases = [&](int32_t banks) {
-    return getNumBankBases(banks, vecSize * bitwidth, maxBases);
-  };
-  auto maxBankBases = numBankBases(std::max(banksSrc, banksDst));
-  return {
-      bankConflictsTile(tileDst, smem, maxBankBases - numBankBases(banksDst)),
-      bankConflictsTile(tileSrc, smem, maxBankBases - numBankBases(banksSrc))};
+  int32_t vecBitwidth = vecSize * bitwidth;
+  int32_t srcBankBases =
+      std::min<int32_t>(llvm::Log2_32(srcBanks * 32 / vecBitwidth), maxBases);
+  int32_t dstBankBases =
+      std::min<int32_t>(llvm::Log2_32(dstBanks * 32 / vecBitwidth), maxBases);
+  int32_t maxBankBases = std::max(srcBankBases, dstBankBases);
+  return {bankConflictsTile(tileDst, smem, maxBankBases - dstBankBases),
+          bankConflictsTile(tileSrc, smem, maxBankBases - srcBankBases)};
 }
 
 int bankConflictsMemDesc(const LinearLayout &reg, const LinearLayout &smem,
@@ -378,7 +369,8 @@ int bankConflictsMemDesc(const LinearLayout &reg, const LinearLayout &smem,
       largestVectorisation(ctx, regToShared, bitwidth);
   regNoBroadcast = permutation.apply(regNoBroadcast);
 
-  numBanks = getTileBanks(laneTile, numBanks);
+  if (laneTile.banksPerPhase)
+    numBanks = laneTile.banksPerPhase;
   int32_t vecSize = elemsPerVec;
   int32_t bankSize =
       std::min(numBanks * 32 / (vecSize * bitwidth), smem.getTotalInDimSize());
@@ -512,11 +504,14 @@ LinearLayout optimalSwizzling(const LinearLayout &src, const LinearLayout &dst,
   // Bases needed to cover a whole bank segment
   const int32_t vecBitwidth = (1 << vbasis.size()) * bitwidth;
   const int32_t maxBases = dim - vbasis.size() - nonZeroBlockBases.size();
-  const int32_t lenBbasis = getNumBankBases(std::min(numBanksSrc, numBanksDst),
-                                            vecBitwidth, maxBases);
-  const int32_t lenTail = getNumBankBases(std::max(numBanksSrc, numBanksDst),
-                                          vecBitwidth, maxBases) -
-                          lenBbasis;
+  const int32_t lenBbasis = std::min<int32_t>(
+      llvm::Log2_32(std::min(numBanksSrc, numBanksDst) * 32 / vecBitwidth),
+      maxBases);
+  const int32_t lenTail =
+      std::min<int32_t>(
+          llvm::Log2_32(std::max(numBanksSrc, numBanksDst) * 32 / vecBitwidth),
+          maxBases) -
+      lenBbasis;
   // Bases to cover all the tensor
   const int32_t lenSbasis = maxBases - lenBbasis;
 
@@ -688,13 +683,13 @@ LinearLayout optimalSwizzlingLdSt(const LinearLayout &src,
   auto [vbasis, srcFillsBank] = getVecBasisLdSt(srcFlat, dstFlat, bitwidth);
   auto vecSize = 1 << vbasis.size();
   auto log2Vec = llvm::Log2_32(std::max<int32_t>(1, (vecSize * bitwidth) / 32));
-  auto banksSrc = getTileBanks(srcTile, numBanks);
-  auto banksDst = getTileBanks(dstTile, numBanks);
-  auto tileSrc = getLaneTile(srcTile, laneSrc, vecSize, bitwidth, banksSrc);
-  auto tileDst = getLaneTile(dstTile, laneDst, vecSize, bitwidth, banksDst);
+  auto srcBanks = srcTile.banksPerPhase ? srcTile.banksPerPhase : numBanks;
+  auto dstBanks = dstTile.banksPerPhase ? dstTile.banksPerPhase : numBanks;
+  auto tileSrc = getLaneTile(srcTile, laneSrc, vecSize, bitwidth, srcBanks);
+  auto tileDst = getLaneTile(dstTile, laneDst, vecSize, bitwidth, dstBanks);
   auto smem =
       optimalSwizzling(srcFlat, dstFlat, bitwidth, vbasis, tileSrc, tileDst,
-                       blockSrc, src.getOutDims(), 0, banksSrc, banksDst);
+                       blockSrc, src.getOutDims(), 0, srcBanks, dstBanks);
 
   // We might be able to vectorise a bit more the load or the store
   // This may happen when there is broadcasting
@@ -711,11 +706,14 @@ LinearLayout optimalSwizzlingLdSt(const LinearLayout &src,
     const auto &banks = flatten(smemFlat, kBank);
     auto maxBases = srcFlat.getTotalOutDimSizeLog2() - vbasis.size() -
                     removeZeros(blockSrc).size();
-    auto numBankBases = [&](int32_t banks) {
-      return getNumBankBases(banks, vecSize * bitwidth, maxBases);
-    };
-    auto numTail = numBankBases(std::max(banksSrc, banksDst)) -
-                   numBankBases(std::min(banksSrc, banksDst));
+    int32_t vecBitwidth = vecSize * bitwidth;
+    auto numTail =
+        std::min<int32_t>(
+            llvm::Log2_32(std::max(srcBanks, dstBanks) * 32 / vecBitwidth),
+            maxBases) -
+        std::min<int32_t>(
+            llvm::Log2_32(std::min(srcBanks, dstBanks) * 32 / vecBitwidth),
+            maxBases);
     for (auto [i, r] : llvm::enumerate(banks)) {
       if (i + numTail >= banks.size())
         break;
