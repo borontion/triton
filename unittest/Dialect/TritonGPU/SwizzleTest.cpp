@@ -553,7 +553,7 @@ TEST_F(SwizzleTest, Test64x64F32BlockedMfmaStore32Bank) {
       {{S("dim0"), 64}, {S("dim1"), 64}},
       /*requireSurjective=*/true);
   LocalMemOpTile srcTile;
-  srcTile.numBanks = 32;
+  srcTile.banksPerPhase = 32;
   LocalMemOpTile dstTile{{}, {}, {1, 2, 12, 20}};
   auto smem = optimalSwizzlingLdSt(src, dst, /*bitwidth=*/32, /*numBanks*/ 64,
                                    srcTile, dstTile);
@@ -585,7 +585,7 @@ TEST_F(SwizzleTest, Test64x64F32MfmaBlockedLoad32Bank) {
       {{S("dim0"), 64}, {S("dim1"), 64}},
       /*requireSurjective=*/true);
   LocalMemOpTile dstTile;
-  dstTile.numBanks = 32;
+  dstTile.banksPerPhase = 32;
   auto smem = optimalSwizzlingLdSt(src, dst, /*bitwidth=*/32, /*numBanks*/ 64,
                                    {}, dstTile);
   auto [r, w] = bankConflictsLdSt(src, dst, smem, /*bitwidth=*/32,

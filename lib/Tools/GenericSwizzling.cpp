@@ -252,7 +252,7 @@ computeSegment(ArrayRef<int32_t> bankSrc, ArrayRef<int32_t> bankDst,
 }
 
 int32_t getTileBanks(const gpu::LocalMemOpTile &tile, int32_t numBanks) {
-  return tile.numBanks ? tile.numBanks : numBanks;
+  return tile.banksPerPhase ? tile.banksPerPhase : numBanks;
 }
 
 int32_t getNumBankBases(int32_t numBanks, int32_t vecBitwidth,

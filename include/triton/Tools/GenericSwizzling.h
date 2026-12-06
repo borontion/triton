@@ -31,9 +31,9 @@ struct LocalMemOpTile {
   // addresses are processed together in the same hardware execution phase for
   // shared memory bank conflict accounting.
   llvm::SmallVector<int32_t> laneMask;
-  // The number of banks the instruction accesses in one cycle. 0 means the
+  // The number of banks that the lanes of one phase access. 0 means the
   // numBanks argument of the functions below.
-  int32_t numBanks = 0;
+  int32_t banksPerPhase = 0;
 
   llvm::SmallVector<int32_t> getLaneAddr(llvm::ArrayRef<int32_t> lane) const;
   llvm::SmallVector<int32_t> getLaneMask(llvm::ArrayRef<int32_t> lane) const;

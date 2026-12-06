@@ -548,8 +548,8 @@ int bankConflictsMemDescPadded(const tt::LinearLayout &reg,
                                int32_t bitwidth, int32_t numBanks,
                                ttg::LocalMemOpTile laneTile) {
   auto *ctx = padded.getContext();
-  if (laneTile.numBanks)
-    numBanks = laneTile.numBanks;
+  if (laneTile.banksPerPhase)
+    numBanks = laneTile.banksPerPhase;
   auto kReg = StringAttr::get(ctx, "register");
   auto kLane = StringAttr::get(ctx, "lane");
   auto kOffset = StringAttr::get(ctx, "offset");

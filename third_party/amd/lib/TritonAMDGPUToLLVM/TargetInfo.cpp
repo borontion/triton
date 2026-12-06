@@ -847,8 +847,10 @@ TargetInfo::getSharedLdStTiles(int32_t vecBitwidth) const {
   default:
     break;
   }
-  loadTile.numBanks = targetFeatures.getSharedMemoryBanks(vecBitwidth, true);
-  storeTile.numBanks = targetFeatures.getSharedMemoryBanks(vecBitwidth, false);
+  loadTile.banksPerPhase =
+      targetFeatures.getSharedMemoryBanks(vecBitwidth, true);
+  storeTile.banksPerPhase =
+      targetFeatures.getSharedMemoryBanks(vecBitwidth, false);
   return {loadTile, storeTile};
 }
 } // namespace mlir::triton::AMD
