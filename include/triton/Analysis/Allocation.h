@@ -35,8 +35,7 @@ std::optional<uint16_t> getResultScratchBroadcastMask(Operation *op);
 
 unsigned getNumScratchElemsSwizzledCvt(const LinearLayout &srcLayout,
                                        const LinearLayout &dstLayout,
-                                       int bitwidth, int srcNumBanks = 32,
-                                       int dstNumBanks = 32,
+                                       int bitwidth, int numBanks = 32,
                                        gpu::LocalMemOpTile srcTile = {},
                                        gpu::LocalMemOpTile dstTile = {});
 

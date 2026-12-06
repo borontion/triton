@@ -148,9 +148,7 @@ SmallVector<SmallVector<Value>> convertLayoutValues(
               triton::gpu::getVecBitwidthLdSt(src, dst, bitwidth);
           auto [dstTile, srcTile] = targetInfo.getSharedLdStTiles(vecBitwidth);
           return getNumScratchElemsSwizzledCvt(
-              src, dst, bitwidth,
-              targetInfo.getSharedMemoryBanks(vecBitwidth, false),
-              targetInfo.getSharedMemoryBanks(vecBitwidth, true), srcTile,
+              src, dst, bitwidth, targetInfo.getSharedMemoryBanks(), srcTile,
               dstTile);
         });
   auto baseOffsetAttr =

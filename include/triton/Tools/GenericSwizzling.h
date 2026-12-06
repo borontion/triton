@@ -31,6 +31,9 @@ struct LocalMemOpTile {
   // addresses are processed together in the same hardware execution phase for
   // shared memory bank conflict accounting.
   llvm::SmallVector<int32_t> laneMask;
+  // The number of banks the instruction accesses in one cycle. 0 means the
+  // numBanks argument of the functions below.
+  int32_t numBanks = 0;
 
   llvm::SmallVector<int32_t> getLaneAddr(llvm::ArrayRef<int32_t> lane) const;
   llvm::SmallVector<int32_t> getLaneMask(llvm::ArrayRef<int32_t> lane) const;
@@ -50,16 +53,16 @@ int32_t getVecBitwidthLdSt(const LinearLayout &src, const LinearLayout &dst,
 
 LinearLayout optimalSwizzlingLdSt(const LinearLayout &src,
                                   const LinearLayout &dst, int32_t bitwidth,
-                                  int32_t srcNumBanks = 32,
-                                  int32_t dstNumBanks = 32,
+                                  int32_t numBanks = 32,
                                   LocalMemOpTile srcTile = {},
                                   LocalMemOpTile dstTile = {});
 
-std::pair<int, int>
-bankConflictsLdSt(const LinearLayout &src, const LinearLayout &dst,
-                  const LinearLayout &smem, int32_t bitwidth,
-                  int32_t srcNumBanks = 32, int32_t dstNumBanks = 32,
-                  LocalMemOpTile srcTile = {}, LocalMemOpTile dstTile = {});
+std::pair<int, int> bankConflictsLdSt(const LinearLayout &src,
+                                      const LinearLayout &dst,
+                                      const LinearLayout &smem,
+                                      int32_t bitwidth, int32_t numBanks = 32,
+                                      LocalMemOpTile srcTile = {},
+                                      LocalMemOpTile dstTile = {});
 
 llvm::SmallVector<int32_t> getLaneTile(const LocalMemOpTile &tile,
                                        llvm::ArrayRef<int32_t> lane,

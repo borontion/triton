@@ -124,9 +124,13 @@ int TargetFeatures::getSharedMemorySize() const {
   return info.getMaxAddressableLocalMemorySize().value_or(64 * 1024);
 }
 
+int TargetFeatures::getSharedMemoryBanks() const {
+  return info.getLDSBankCount().value_or(32);
+}
+
 int TargetFeatures::getSharedMemoryBanks(int vecBitwidth, bool isLoad) const {
   if (getISAFamily() != ISAFamily::CDNA4)
-    return info.getLDSBankCount().value_or(32);
+    return getSharedMemoryBanks();
   // CDNA4 has 64 banks, but only ds_read_b64 and ds_read_b128 access all of
   // them in one cycle. The other LDS instructions, including all stores,
   // access 32: banks i and i + 32 conflict.

@@ -832,20 +832,23 @@ unsigned TargetInfo::getReductionTreeArity(Operation *combinerOp) const {
 
 std::pair<mlir::triton::gpu::LocalMemOpTile, mlir::triton::gpu::LocalMemOpTile>
 TargetInfo::getSharedLdStTiles(int32_t vecBitwidth) const {
+  triton::gpu::LocalMemOpTile loadTile, storeTile;
   switch (getISAFamily()) {
   case ISAFamily::CDNA3:
   case ISAFamily::RDNA3:
   case ISAFamily::RDNA4m:
     if (vecBitwidth == 128)
-      return {/*load tile*/ {{}, {}, {1, 2, 20}}, /*store tile*/ {}};
+      loadTile.laneMask = {1, 2, 20};
     break;
   case ISAFamily::CDNA4:
     if (vecBitwidth == 128)
-      return {/*load tile*/ {{}, {}, {1, 2, 12, 20}}, /*store tile*/ {}};
+      loadTile.laneMask = {1, 2, 12, 20};
     break;
   default:
     break;
   }
-  return {{}, {}};
+  loadTile.numBanks = targetFeatures.getSharedMemoryBanks(vecBitwidth, true);
+  storeTile.numBanks = targetFeatures.getSharedMemoryBanks(vecBitwidth, false);
+  return {loadTile, storeTile};
 }
 } // namespace mlir::triton::AMD

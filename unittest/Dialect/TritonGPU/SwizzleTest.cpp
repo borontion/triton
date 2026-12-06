@@ -501,14 +501,12 @@ TEST_F(SwizzleTest, Test64x128F16BlockedLinear32Bank) {
        {S("block"), {}}},
       {{S("dim0"), 64}, {S("dim1"), 128}},
       /*requireSurjective=*/true);
-  auto smem = optimalSwizzlingLdSt(src, dst, /*bitwidth=*/16,
-                                   /*srcNumBanks*/ 32, /*dstNumBanks*/ 32,
+  auto smem = optimalSwizzlingLdSt(src, dst, /*bitwidth=*/16, /*numBanks*/ 32,
                                    /*srcTile*/ {},
                                    /*dstTile*/ {{}, {}, {1, 2, 20}});
-  auto [r, w] =
-      bankConflictsLdSt(src, dst, smem, /*bitwidth=*/16,
-                        /*srcNumBanks*/ 32, /*dstNumBanks*/ 32, /*srcTile*/ {},
-                        /*dstTile*/ {{}, {}, {1, 2, 20}});
+  auto [r, w] = bankConflictsLdSt(src, dst, smem, /*bitwidth=*/16,
+                                  /*numBanks*/ 32, /*srcTile*/ {},
+                                  /*dstTile*/ {{}, {}, {1, 2, 20}});
   EXPECT_EQ(r, 0);
   EXPECT_EQ(w, 0);
 }
@@ -530,13 +528,11 @@ TEST_F(SwizzleTest, Test64x128F16BlockedMfma64Bank) {
       {{S("dim0"), 64}, {S("dim1"), 128}},
       /*requireSurjective=*/true);
   auto smem = optimalSwizzlingLdSt(src, dst, /*bitwidth=*/16,
-                                   /*srcNumBanks*/ 64, /*dstNumBanks*/ 64,
-                                   /*srcTile*/ {},
+                                   /*numBanks*/ 64, /*srcTile*/ {},
                                    /*dstTile*/ {{}, {}, {1, 2, 12, 20}});
-  auto [r, w] =
-      bankConflictsLdSt(src, dst, smem, /*bitwidth=*/16,
-                        /*srcNumBanks*/ 64, /*dstNumBanks*/ 64, /*srcTile*/ {},
-                        /*dstTile*/ {{}, {}, {1, 2, 12, 20}});
+  auto [r, w] = bankConflictsLdSt(src, dst, smem, /*bitwidth=*/16,
+                                  /*numBanks*/ 64, /*srcTile*/ {},
+                                  /*dstTile*/ {{}, {}, {1, 2, 12, 20}});
   EXPECT_EQ(r, 0);
   EXPECT_EQ(w, 0);
 }
@@ -556,21 +552,19 @@ TEST_F(SwizzleTest, Test64x64F32BlockedMfmaStore32Bank) {
        {S("block"), {}}},
       {{S("dim0"), 64}, {S("dim1"), 64}},
       /*requireSurjective=*/true);
+  LocalMemOpTile srcTile;
+  srcTile.numBanks = 32;
   LocalMemOpTile dstTile{{}, {}, {1, 2, 12, 20}};
-  auto smem = optimalSwizzlingLdSt(src, dst, /*bitwidth=*/32,
-                                   /*srcNumBanks*/ 32, /*dstNumBanks*/ 64,
-                                   /*srcTile*/ {}, dstTile);
+  auto smem = optimalSwizzlingLdSt(src, dst, /*bitwidth=*/32, /*numBanks*/ 64,
+                                   srcTile, dstTile);
   auto [r, w] = bankConflictsLdSt(src, dst, smem, /*bitwidth=*/32,
-                                  /*srcNumBanks*/ 32, /*dstNumBanks*/ 64,
-                                  /*srcTile*/ {}, dstTile);
+                                  /*numBanks*/ 64, srcTile, dstTile);
   EXPECT_EQ(r, 0);
   EXPECT_EQ(w, 0);
   auto smem64 = optimalSwizzlingLdSt(src, dst, /*bitwidth=*/32,
-                                     /*srcNumBanks*/ 64, /*dstNumBanks*/ 64,
-                                     /*srcTile*/ {}, dstTile);
+                                     /*numBanks*/ 64, {}, dstTile);
   auto [r64, w64] = bankConflictsLdSt(src, dst, smem64, /*bitwidth=*/32,
-                                      /*srcNumBanks*/ 32, /*dstNumBanks*/ 64,
-                                      /*srcTile*/ {}, dstTile);
+                                      /*numBanks*/ 64, srcTile, dstTile);
   EXPECT_EQ(r64, 0);
   EXPECT_EQ(w64, 1);
 }
@@ -590,10 +584,12 @@ TEST_F(SwizzleTest, Test64x64F32MfmaBlockedLoad32Bank) {
        {S("block"), {}}},
       {{S("dim0"), 64}, {S("dim1"), 64}},
       /*requireSurjective=*/true);
-  auto smem = optimalSwizzlingLdSt(src, dst, /*bitwidth=*/32,
-                                   /*srcNumBanks*/ 64, /*dstNumBanks*/ 32);
+  LocalMemOpTile dstTile;
+  dstTile.numBanks = 32;
+  auto smem = optimalSwizzlingLdSt(src, dst, /*bitwidth=*/32, /*numBanks*/ 64,
+                                   {}, dstTile);
   auto [r, w] = bankConflictsLdSt(src, dst, smem, /*bitwidth=*/32,
-                                  /*srcNumBanks*/ 64, /*dstNumBanks*/ 32);
+                                  /*numBanks*/ 64, {}, dstTile);
   EXPECT_EQ(r, 0);
   EXPECT_EQ(w, 0);
 }
@@ -612,13 +608,11 @@ TEST_F(SwizzleTest, Test1024F32WarpSwapped32Bank) {
                    {{S("dim0"), 1024}},
                    /*requireSurjective=*/true);
   auto smem = optimalSwizzlingLdSt(src, dst, /*bitwidth=*/32,
-                                   /*srcNumBanks*/ 32, /*dstNumBanks*/ 32,
-                                   /*srcTile*/ {},
+                                   /*numBanks*/ 32, /*srcTile*/ {},
                                    /*dstTile*/ {{}, {}, {1, 2, 20}});
-  auto [r, w] =
-      bankConflictsLdSt(src, dst, smem, /*bitwidth=*/32,
-                        /*srcNumBanks*/ 32, /*dstNumBanks*/ 32, /*srcTile*/ {},
-                        /*dstTile*/ {{}, {}, {1, 2, 20}});
+  auto [r, w] = bankConflictsLdSt(src, dst, smem, /*bitwidth=*/32,
+                                  /*numBanks*/ 32, /*srcTile*/ {},
+                                  /*dstTile*/ {{}, {}, {1, 2, 20}});
   EXPECT_EQ(r, 0);
   EXPECT_EQ(w, 0);
 }
@@ -637,13 +631,11 @@ TEST_F(SwizzleTest, Test1024F32WarpSwapped64Bank) {
                    {{S("dim0"), 1024}},
                    /*requireSurjective=*/true);
   auto smem = optimalSwizzlingLdSt(src, dst, /*bitwidth=*/32,
-                                   /*srcNumBanks*/ 64, /*dstNumBanks*/ 64,
-                                   /*srcTile*/ {},
+                                   /*numBanks*/ 64, /*srcTile*/ {},
                                    /*dstTile*/ {{}, {}, {1, 2, 12, 20}});
-  auto [r, w] =
-      bankConflictsLdSt(src, dst, smem, /*bitwidth=*/32,
-                        /*srcNumBanks*/ 64, /*dstNumBanks*/ 64, /*srcTile*/ {},
-                        /*dstTile*/ {{}, {}, {1, 2, 12, 20}});
+  auto [r, w] = bankConflictsLdSt(src, dst, smem, /*bitwidth=*/32,
+                                  /*numBanks*/ 64, /*srcTile*/ {},
+                                  /*dstTile*/ {{}, {}, {1, 2, 12, 20}});
   EXPECT_EQ(r, 0);
   EXPECT_EQ(w, 0);
 }

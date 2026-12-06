@@ -487,13 +487,12 @@ SmallVector<Value> convertLayoutViaSharedMemory(
   // At this point we have a type that's at least 8-bit
   // and we don't have broadcasting in the registers
   auto bitwidth = llvmElemTy.getIntOrFloatBitWidth();
+  int numBanks = targetInfo.getSharedMemoryBanks();
   int32_t vecBitwidth =
       triton::gpu::getVecBitwidthLdSt(srcLayout, dstLayout, bitwidth);
-  int srcNumBanks = targetInfo.getSharedMemoryBanks(vecBitwidth, false);
-  int dstNumBanks = targetInfo.getSharedMemoryBanks(vecBitwidth, true);
   auto [dstTile, srcTile] = targetInfo.getSharedLdStTiles(vecBitwidth);
-  auto smem = optimalSwizzlingLdSt(srcLayout, dstLayout, bitwidth, srcNumBanks,
-                                   dstNumBanks, srcTile, dstTile);
+  auto smem = optimalSwizzlingLdSt(srcLayout, dstLayout, bitwidth, numBanks,
+                                   srcTile, dstTile);
 
   // Extract reps from smem
   auto kReg = str_attr("register");

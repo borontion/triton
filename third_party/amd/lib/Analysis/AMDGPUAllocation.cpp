@@ -18,17 +18,15 @@ unsigned getConvertLayoutScratchInBytes(gpu::ConvertLayoutOp op,
     return 0;
   auto srcTy = op.getSrc().getType();
   auto dstTy = op.getType();
+  int numBanks = targetInfo.getSharedMemoryBanks();
   auto srcLayout = gpu::toLinearLayout(srcTy);
   auto dstLayout = gpu::toLinearLayout(dstTy);
   auto bitwidth = getBitwidth(srcTy);
   auto vecBitwidth =
       triton::gpu::getVecBitwidthLdSt(srcLayout, dstLayout, bitwidth);
-  int srcNumBanks = targetInfo.getSharedMemoryBanks(vecBitwidth, false);
-  int dstNumBanks = targetInfo.getSharedMemoryBanks(vecBitwidth, true);
   auto [dstTile, srcTile] = targetInfo.getSharedLdStTiles(vecBitwidth);
-  unsigned elems =
-      getNumScratchElemsSwizzledCvt(srcLayout, dstLayout, bitwidth, srcNumBanks,
-                                    dstNumBanks, srcTile, dstTile);
+  unsigned elems = getNumScratchElemsSwizzledCvt(srcLayout, dstLayout, bitwidth,
+                                                 numBanks, srcTile, dstTile);
   return elems * bitwidth / 8;
 }
 
@@ -39,13 +37,12 @@ unsigned AMDAllocationAnalysisScratchSizeFn(Operation *op,
     GetNumScratchElemsFn AMDGetNumScratchElemsFn =
         [&targetInfo](const triton::LinearLayout &src,
                       const triton::LinearLayout &dst, unsigned bitwidth) {
+          int numBanks = targetInfo.getSharedMemoryBanks();
           auto vecBitwidth =
               triton::gpu::getVecBitwidthLdSt(src, dst, bitwidth);
-          int srcNumBanks = targetInfo.getSharedMemoryBanks(vecBitwidth, false);
-          int dstNumBanks = targetInfo.getSharedMemoryBanks(vecBitwidth, true);
           auto [dstTile, srcTile] = targetInfo.getSharedLdStTiles(vecBitwidth);
-          return getNumScratchElemsSwizzledCvt(src, dst, bitwidth, srcNumBanks,
-                                               dstNumBanks, srcTile, dstTile);
+          return getNumScratchElemsSwizzledCvt(src, dst, bitwidth, numBanks,
+                                               srcTile, dstTile);
         };
     if (auto reduceOp = dyn_cast<ReduceOp>(op))
       return ReduceOpHelper(reduceOp).getScratchSizeInBytes(
